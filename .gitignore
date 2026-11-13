@@ -4,3 +4,6 @@ backend/data/
 .env
 *.log
 .DS_Store
+
+# Configuración local de cada uno (Claude Code, etc.)
+.claude/settings.local.json

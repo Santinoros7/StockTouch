@@ -14,13 +14,8 @@
 
 export const VENTANA_DIAS = 3;
 
-/** Los 4 niveles visuales que toca el usuario en la tablet. */
-export const NIVELES = {
-  LLENO: 100,
-  MITAD: 50,
-  POCO: 25, // "casi vacío"
-  VACIO: 0,
-};
+/** Los 4 niveles visuales que toca el usuario en la tablet (definidos en /shared). */
+export { NIVELES } from '../../../shared/niveles.js';
 
 const MS_DIA = 24 * 60 * 60 * 1000;
 

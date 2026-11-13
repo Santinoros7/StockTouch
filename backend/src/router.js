@@ -1,9 +1,10 @@
 // Mini-router HTTP (estilo Express) hecho con node:http, sin dependencias.
 //   router.get('/api/insumos/:id', ({ params, body, query }) => datos)
 // El handler devuelve los datos (→ 200) o { status, data }.
-// Si tira un error → 400 con { error }.
+// Si tira un HttpError → ese status. Si tira cualquier otra cosa (un bug) → 500.
 import fs from 'node:fs';
 import path from 'node:path';
+import { HttpError } from './errores.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -11,7 +12,9 @@ const MIME = {
   '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon',
 };
 
-export function crearRouter({ staticDir } = {}) {
+const LIMITE_BODY = 100 * 1024; // 100 KB: un cierre pesa menos de 1 KB
+
+export function crearRouter({ staticDir, corsOrigin } = {}) {
   const rutas = [];
 
   const agregar = (method) => (patron, handler) => {
@@ -21,13 +24,22 @@ export function crearRouter({ staticDir } = {}) {
     );
     rutas.push({ method, regex, claves, handler });
   };
-  
+
   async function leerBody(req) {
     const chunks = [];
-    for await (const c of req) chunks.push(c);
+    let tamanio = 0;
+    for await (const c of req) {
+      tamanio += c.length;
+      if (tamanio > LIMITE_BODY) throw new HttpError(413, 'El pedido es demasiado grande');
+      chunks.push(c);
+    }
     if (!chunks.length) return {};
-    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-    catch { throw new Error('JSON inválido'); }
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      return body && typeof body === 'object' ? body : {};
+    } catch {
+      throw new HttpError(400, 'JSON inválido');
+    }
   }
 
   function enviar(res, status, data) {
@@ -38,8 +50,15 @@ export function crearRouter({ staticDir } = {}) {
   // Sirve el frontend compilado (frontend/dist) para usar todo desde una sola URL
   function servirEstatico(req, res, pathname) {
     if (!staticDir || !fs.existsSync(staticDir) || req.method !== 'GET') return false;
-    let archivo = path.join(staticDir, decodeURIComponent(pathname));
-    if (!archivo.startsWith(staticDir)) return false;
+    let archivo;
+    try {
+      archivo = path.join(staticDir, decodeURIComponent(pathname));
+    } catch {
+      return false; // URL mal codificada
+    }
+    // Evita escaparse de la carpeta con "../" (path.relative detecta también "dist-otra")
+    const relativo = path.relative(staticDir, archivo);
+    if (relativo.startsWith('..') || path.isAbsolute(relativo)) return false;
     if (!fs.existsSync(archivo) || fs.statSync(archivo).isDirectory()) archivo = path.join(staticDir, 'index.html');
     if (!fs.existsSync(archivo)) return false;
     res.writeHead(200, { 'Content-Type': MIME[path.extname(archivo)] || 'application/octet-stream' });
@@ -48,10 +67,14 @@ export function crearRouter({ staticDir } = {}) {
   }
 
   async function handle(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    // CORS solo si se configuró un origen explícito. En desarrollo Vite hace de proxy
+    // y en producción el backend sirve el frontend: los dos son "mismo origen".
+    if (corsOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    }
 
     const url = new URL(req.url, 'http://localhost');
     for (const r of rutas) {
@@ -65,8 +88,9 @@ export function crearRouter({ staticDir } = {}) {
         if (out && typeof out === 'object' && 'status' in out && 'data' in out) return enviar(res, out.status, out.data);
         return enviar(res, 200, out);
       } catch (err) {
-        console.error('❌', err.message);
-        return enviar(res, 400, { error: err.message });
+        if (err instanceof HttpError) return enviar(res, err.status, { error: err.message });
+        console.error(`❌ ${req.method} ${url.pathname}\n`, err);
+        return enviar(res, 500, { error: 'Error interno del servidor' });
       }
     }
     if (!url.pathname.startsWith('/api') && servirEstatico(req, res, url.pathname)) return;

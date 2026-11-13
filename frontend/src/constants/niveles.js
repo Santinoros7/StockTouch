@@ -1,11 +1,20 @@
 // Los 4 niveles visuales del cierre. El usuario NUNCA tipea números:
-// toca uno de estos y listo. (Deben coincidir con NIVELES del backend.)
-export const NIVELES = [
-  { valor: 100, etiqueta: 'Lleno', color: 'var(--ok)' },
-  { valor: 50, etiqueta: 'Mitad', color: 'var(--mitad)' },
-  { valor: 25, etiqueta: 'Casi vacío', color: 'var(--alerta)' },
-  { valor: 0, etiqueta: 'Vacío', color: 'var(--critico)' },
-];
+// toca uno de estos y listo. Los valores salen de /shared/niveles.js,
+// el mismo archivo que usa el backend para validar.
+import { VALORES_NIVEL, ETIQUETAS_NIVEL, NIVELES as N } from '../../../shared/niveles.js';
+
+const COLOR_NIVEL = {
+  [N.LLENO]: 'var(--ok)',
+  [N.MITAD]: 'var(--mitad)',
+  [N.POCO]: 'var(--alerta)',
+  [N.VACIO]: 'var(--critico)',
+};
+
+export const NIVELES = VALORES_NIVEL.map((valor) => ({
+  valor,
+  etiqueta: ETIQUETAS_NIVEL[valor],
+  color: COLOR_NIVEL[valor],
+}));
 
 export const nivelInfo = (valor) => NIVELES.find((n) => n.valor === valor) ?? null;
 

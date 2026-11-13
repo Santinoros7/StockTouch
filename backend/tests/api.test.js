@@ -10,6 +10,8 @@ let base;
 
 before(async () => {
   delete process.env.TWILIO_ACCOUNT_SID;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.CORS_ORIGIN;
   initDb({ inMemory: true });
   seed();
   server = crearServidor().listen(0);
@@ -62,19 +64,62 @@ test('rechaza niveles inválidos (solo 0, 25, 50, 100)', async () => {
   assert.equal(r.status, 400);
 });
 
-test('POST /api/ia/ayuda diagnostica faltante de caja y stock crítico', async () => {
-  const r = await fetch(`${baseUrl}/api/ia/ayuda`, {
+test('el asistente diagnostica faltante de caja y stock en riesgo (motor local)', async () => {
+  const r = await api('/ia/ayuda', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      localId: 1,
-      pregunta: 'Revisar cierre y stock',
-      datosCaja: { esperado: 45000, real: 41500, gastos: 3000 },
-    }),
+    body: { localId: 1, pregunta: 'Revisar cierre y stock', datosCaja: { esperado: 45000, real: 41500, gastos: 3000 } },
   });
   assert.equal(r.status, 200);
-  const body = await r.json();
-  assert.equal(body.ok, true);
-  assert.match(body.respuesta, /FALTANTE DE CAJA/i);
-  assert.match(body.respuesta, /PRIORIDAD DE REPOSICIÓN/i);
+  assert.equal(r.data.modo, 'local');
+  assert.match(r.data.respuesta, /FALTANTE DE CAJA/i);
+  assert.match(r.data.respuesta, /PRIORIDAD DE REPOSICIÓN/i);
+});
+
+test('el asistente rechaza preguntas larguísimas', async () => {
+  const r = await api('/ia/ayuda', { method: 'POST', body: { localId: 1, pregunta: 'a'.repeat(501) } });
+  assert.equal(r.status, 400);
+});
+
+test('local o insumo inexistente → 404, id inválido → 400', async () => {
+  assert.equal((await api('/locales/999/insumos')).status, 404);
+  assert.equal((await api('/locales/abc/insumos')).status, 400);
+  assert.equal((await api('/insumos/999/reposiciones', { method: 'POST', body: {} })).status, 404);
+});
+
+test('rechaza nivel null (Number(null) sería 0 = "vacío")', async () => {
+  const r = await api('/locales/1/cierres', { method: 'POST', body: { items: [{ insumoId: 1, nivel: null }] } });
+  assert.equal(r.status, 400);
+});
+
+test('rechaza insumos repetidos en un mismo cierre', async () => {
+  const items = [{ insumoId: 1, nivel: 100 }, { insumoId: 1, nivel: 0 }];
+  assert.equal((await api('/locales/1/cierres', { method: 'POST', body: { items } })).status, 400);
+});
+
+test('rechaza reposiciones con cantidad inválida', async () => {
+  for (const cantidad of [0, -5, 'mucho']) {
+    const r = await api('/insumos/1/reposiciones', { method: 'POST', body: { cantidad } });
+    assert.equal(r.status, 400, `cantidad ${cantidad}`);
+  }
+});
+
+test('JSON roto → 400 y no 500', async () => {
+  const res = await fetch(`${base}/locales/1/cierres`, { method: 'POST', body: '{roto' });
+  assert.equal(res.status, 400);
+});
+
+test('el reinicio de la demo se puede desactivar', async () => {
+  process.env.PERMITIR_RESET_DEMO = 'false';
+  try {
+    assert.equal((await api('/demo/reset', { method: 'POST' })).status, 403);
+    assert.equal((await api('/health')).data.resetDemo, false);
+  } finally {
+    delete process.env.PERMITIR_RESET_DEMO;
+  }
+  assert.equal((await api('/demo/reset', { method: 'POST' })).status, 200);
+});
+
+test('sin CORS_ORIGIN no se habilita CORS para cualquiera', async () => {
+  const res = await fetch(`${base}/health`);
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
 });

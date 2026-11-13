@@ -2,33 +2,44 @@
 import { useState } from 'react';
 import InsumoIcon from '../../icons/InsumoIcon.jsx';
 import { ESTADOS } from '../../constants/niveles.js';
+import { numero, textoAutonomia } from '../../utils/formato.js';
 
 const PRIORIDAD = { critico: 0, alerta: 1, sin_datos: 2, ok: 3 };
 const MAX_DIAS_BARRA = 10;
 
-function textoAutonomia(a) {
-  if (a === null) return '—';
-  if (a === 'infinita') return '+30';
-  return a < 1 ? '<1' : Math.floor(a);
-}
-
 function formatearFecha(f) {
   if (!f) return '';
   const d = new Date(f + 'T12:00:00');
-  return d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric' });
+  return d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric' });
 }
 
-export default function Panel({ insumos, onReponer, onResetDemo }) {
+export default function Panel({ insumos, online, onReponer, onResetDemo }) {
   const [reponiendo, setReponiendo] = useState(null);
+  const [error, setError] = useState(null);
   const ordenados = [...insumos].sort((a, b) => PRIORIDAD[a.estado] - PRIORIDAD[b.estado]);
-  const criticos = insumos.filter((i) => i.estado === 'critico').length;
+  const conteo = (estado) => insumos.filter((i) => i.estado === estado).length;
+  const criticos = conteo('critico');
+  const alertas = conteo('alerta');
 
   async function reponer(id) {
     setReponiendo(id);
+    setError(null);
     try {
       await onReponer(id);
+    } catch (err) {
+      setError(`No se pudo registrar: ${err.message}`);
     } finally {
       setReponiendo(null);
+    }
+  }
+
+  async function reiniciar() {
+    if (!window.confirm('¿Volver a los datos de demo? Se borra todo lo cargado.')) return;
+    setError(null);
+    try {
+      await onResetDemo();
+    } catch (err) {
+      setError(`No se pudo reiniciar: ${err.message}`);
     }
   }
 
@@ -37,10 +48,16 @@ export default function Panel({ insumos, onReponer, onResetDemo }) {
       <div className="cierre__barra">
         <div>
           <h1>Autonomía</h1>
-          <p className="texto-suave">Días que te dura cada insumo, según el consumo de los últimos 3 días.</p>
+          <p className="texto-suave">Cuántos días te dura cada insumo, según el consumo de los últimos 3 días.</p>
         </div>
-        {criticos > 0 && <div className="chip chip--critico">{criticos} crítico{criticos > 1 ? 's' : ''}</div>}
+        <div className="resumen-estados">
+          {criticos > 0 && <span className="chip chip--critico">{criticos} crítico{criticos > 1 ? 's' : ''}</span>}
+          {alertas > 0 && <span className="chip chip--alerta">{alertas} en atención</span>}
+          {criticos === 0 && alertas === 0 && <span className="chip chip--ok">✓ Todo tranqui</span>}
+        </div>
       </div>
+
+      {error && <p className="error" role="alert">{error}</p>}
 
       <div className="lista-autonomia">
         {ordenados.map((i) => {
@@ -55,9 +72,9 @@ export default function Panel({ insumos, onReponer, onResetDemo }) {
                   <div className="barra-dias__relleno" style={{ width: `${Math.min(100, (dias / MAX_DIAS_BARRA) * 100)}%` }} />
                 </div>
                 <p className="texto-suave">
-                  {i.burnRate === 0 && <>Sin consumo en los últimos 3 días · </>}
-                  {i.burnRate > 0 && <>Consumo: {i.burnRate} {i.unidad}/día · </>}
-                  Stock: {i.stockActual ?? '—'} {i.unidad}
+                  {i.burnRate === 0 && <>Sin consumo en los últimos días · </>}
+                  {i.burnRate > 0 && <>Gasta {numero(i.burnRate)} {i.unidad}/día · </>}
+                  Quedan {numero(i.stockActual)} {i.unidad}
                   {i.fechaQuiebre && i.estado !== 'ok' && <> · Se acaba aprox. el <b>{formatearFecha(i.fechaQuiebre)}</b></>}
                 </p>
               </div>
@@ -68,11 +85,11 @@ export default function Panel({ insumos, onReponer, onResetDemo }) {
               <div className="fila__accion">
                 <span className="chip" style={{ borderColor: est.color, color: est.color }}>{est.etiqueta}</span>
                 {i.pedidoPendiente ? (
-                  <button className="btn btn--secundario" disabled={reponiendo === i.id} onClick={() => reponer(i.id)}>
-                    📦 Llegó el pedido
+                  <button className="btn btn--secundario" disabled={!online || reponiendo === i.id} onClick={() => reponer(i.id)}>
+                    {reponiendo === i.id ? 'Guardando…' : '📦 Llegó el pedido'}
                   </button>
                 ) : (
-                  <span className="texto-suave fila__prov">{i.proveedor?.nombre}</span>
+                  <span className="texto-suave fila__prov">{i.proveedor?.nombre ?? 'Sin proveedor'}</span>
                 )}
               </div>
             </article>
@@ -80,14 +97,17 @@ export default function Panel({ insumos, onReponer, onResetDemo }) {
         })}
       </div>
 
-      <footer className="panel__demo">
-        <button
-          className="btn btn--fantasma"
-          onClick={() => window.confirm('¿Volver a los datos de demo? Se borra todo lo cargado.') && onResetDemo()}
-        >
-          ⟲ Reiniciar demo
-        </button>
-      </footer>
+      {onResetDemo && (
+        <footer className="panel__demo">
+          <button
+            className="btn btn--fantasma"
+            disabled={!online}
+            onClick={reiniciar}
+          >
+            ⟲ Reiniciar demo
+          </button>
+        </footer>
+      )}
     </section>
   );
 }

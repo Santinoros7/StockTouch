@@ -9,5 +9,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3001',
     },
+    // Permite importar /shared (código compartido con el backend), que está fuera de /frontend
+    fs: { allow: ['..'] },
   },
 });

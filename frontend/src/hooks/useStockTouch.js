@@ -1,10 +1,21 @@
 // Estado central de la app: local, insumos, pedidos, conexión y sincronización.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ErrorDeRed } from '../api/client.js';
-import { colaPendiente, encolarCierre, sincronizar, leerCache, guardarCache } from '../offline/cola.js';
+import {
+  colaPendiente, encolarCierre, sincronizar, leerCache, guardarCache,
+  cierresRechazados, descartarRechazados,
+} from '../offline/cola.js';
 
 const hoyLocal = () => new Date().toLocaleDateString('en-CA');
+const CHEQUEO_MS = 15000;
 
+/**
+ * problema:
+ *   null            → todo bien
+ *   'sin-conexion'  → no llegamos al servidor y no hay nada guardado para mostrar
+ *   'sin-locales'   → el servidor anda, pero la base no tiene ningún local cargado
+ *   'error'         → el servidor respondió con un error inesperado (ver detalleProblema)
+ */
 export function useStockTouch() {
   const cache = useRef(leerCache()).current;
   const [local, setLocal] = useState(cache?.local ?? null);
@@ -12,23 +23,39 @@ export function useStockTouch() {
   const [pedidos, setPedidos] = useState(cache?.pedidos ?? []);
   const [online, setOnline] = useState(true);
   const [pendientes, setPendientes] = useState(colaPendiente().length);
+  const [rechazados, setRechazados] = useState(cierresRechazados());
   const [cargando, setCargando] = useState(!cache);
-  const [whatsappModo, setWhatsappModo] = useState(null);
+  const [servidor, setServidor] = useState({ whatsapp: null, ia: null, resetDemo: false });
+  const [problema, setProblema] = useState(null);
+  const [detalleProblema, setDetalleProblema] = useState(null);
 
   const refrescar = useCallback(async () => {
     try {
       const salud = await api.salud();
-      setWhatsappModo(salud.whatsapp);
+      setServidor({ whatsapp: salud.whatsapp, ia: salud.ia, resetDemo: Boolean(salud.resetDemo) });
+      setOnline(true);
+
       const [primerLocal] = await api.locales();
+      if (!primerLocal) {
+        setProblema('sin-locales');
+        return;
+      }
       const [ins, peds] = await Promise.all([api.insumos(primerLocal.id), api.pedidos(primerLocal.id)]);
       setLocal(primerLocal);
       setInsumos(ins);
       setPedidos(peds);
-      setOnline(true);
+      setProblema(null);
       guardarCache({ local: primerLocal, insumos: ins, pedidos: peds });
     } catch (err) {
-      if (err instanceof ErrorDeRed) setOnline(false);
-      else console.error(err);
+      if (err instanceof ErrorDeRed) {
+        setOnline(false);
+        // Con datos guardados la app sigue usable offline; sin datos, avisamos
+        setProblema(leerCache() ? null : 'sin-conexion');
+      } else {
+        console.error(err);
+        setProblema('error');
+        setDetalleProblema(err.message);
+      }
     } finally {
       setCargando(false);
     }
@@ -38,14 +65,17 @@ export function useStockTouch() {
     if (colaPendiente().length === 0) return;
     const enviados = await sincronizar();
     setPendientes(colaPendiente().length);
+    setRechazados(cierresRechazados());
     if (enviados.length) await refrescar();
   }, [refrescar]);
 
   // Al abrir + cada 15 s revisamos conexión y mandamos lo pendiente
   useEffect(() => {
     refrescar().then(intentarSincronizar);
-    const alVolver = () => intentarSincronizar();
+    const alVolver = () => refrescar().then(intentarSincronizar);
+    const alCortarse = () => setOnline(false);
     window.addEventListener('online', alVolver);
+    window.addEventListener('offline', alCortarse);
     const timer = setInterval(async () => {
       try {
         await api.salud();
@@ -54,9 +84,10 @@ export function useStockTouch() {
       } catch {
         setOnline(false);
       }
-    }, 15000);
+    }, CHEQUEO_MS);
     return () => {
       window.removeEventListener('online', alVolver);
+      window.removeEventListener('offline', alCortarse);
       clearInterval(timer);
     };
   }, [refrescar, intentarSincronizar]);
@@ -85,7 +116,7 @@ export function useStockTouch() {
         encolarCierre(local.id, cierre);
         setPendientes(colaPendiente().length);
         setOnline(false);
-        // Actualizamos la vista local con lo que se tocó, aunque no haya servidor
+        // Mostramos lo que se tocó aunque no haya servidor (el cálculo real llega al sincronizar)
         setInsumos((prev) => prev.map((i) => (niveles[i.id] !== undefined ? { ...i, ultimoNivel: niveles[i.id] } : i)));
         return { modo: 'offline' };
       }
@@ -106,5 +137,13 @@ export function useStockTouch() {
     await refrescar();
   }, [refrescar]);
 
-  return { local, insumos, pedidos, online, pendientes, cargando, whatsappModo, cerrarTurno, reponer, resetDemo, refrescar };
+  const olvidarRechazados = useCallback(() => {
+    descartarRechazados();
+    setRechazados([]);
+  }, []);
+
+  return {
+    local, insumos, pedidos, online, pendientes, rechazados, cargando, servidor, problema, detalleProblema,
+    cerrarTurno, reponer, resetDemo, refrescar, olvidarRechazados,
+  };
 }

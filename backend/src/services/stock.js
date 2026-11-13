@@ -1,9 +1,9 @@
 // Lógica de negocio que combina la base de datos con el motor predictivo.
 import { all, get, run, transaction } from '../db.js';
-import { calcularBurnRate, proyectarAutonomia, nivelACantidad, NIVELES } from './burnRate.js';
+import { calcularBurnRate, proyectarAutonomia, nivelACantidad } from './burnRate.js';
 import { armarMensaje, enviarWhatsapp } from './whatsapp.js';
-
-const NIVELES_VALIDOS = new Set(Object.values(NIVELES));
+import { esNivelValido } from '../../../shared/niveles.js';
+import { pedidoInvalido, noEncontrado } from '../errores.js';
 
 /** Fecha local de hoy en formato YYYY-MM-DD */
 export function hoyLocal() {
@@ -67,9 +67,13 @@ export function estadoInsumos(localId, hoy = hoyLocal()) {
  * items: [{ insumoId, nivel }]  con nivel ∈ {0, 25, 50, 100}
  */
 export function registrarCierre(localId, fecha, items) {
-  if (!Array.isArray(items) || items.length === 0) throw new Error('El cierre no tiene insumos');
+  if (!Array.isArray(items) || items.length === 0) throw pedidoInvalido('El cierre no tiene insumos');
+  const vistos = new Set();
   for (const it of items) {
-    if (!NIVELES_VALIDOS.has(Number(it.nivel))) throw new Error(`Nivel inválido: ${it.nivel}`);
+    if (!it || !Number.isInteger(Number(it.insumoId))) throw pedidoInvalido('Cada ítem necesita un insumoId');
+    if (!esNivelValido(it.nivel)) throw pedidoInvalido(`Nivel inválido: ${it.nivel}`);
+    if (vistos.has(Number(it.insumoId))) throw pedidoInvalido(`El insumo ${it.insumoId} está repetido en el cierre`);
+    vistos.add(Number(it.insumoId));
   }
 
   return transaction(() => {
@@ -81,7 +85,7 @@ export function registrarCierre(localId, fecha, items) {
     }
     for (const it of items) {
       const insumo = get('SELECT id, capacidad FROM insumos WHERE id = ? AND local_id = ?', [it.insumoId, localId]);
-      if (!insumo) throw new Error(`Insumo ${it.insumoId} no existe en este local`);
+      if (!insumo) throw pedidoInvalido(`El insumo ${it.insumoId} no existe en este local`);
       run(
         `INSERT INTO registros_stock (insumo_id, cierre_id, tipo, fecha, nivel, cantidad) VALUES (?, ?, 'cierre', ?, ?, ?)`,
         [insumo.id, cierre.id, fecha, Number(it.nivel), nivelACantidad(Number(it.nivel), insumo.capacidad)]
@@ -94,8 +98,9 @@ export function registrarCierre(localId, fecha, items) {
 /** "Llegó el pedido": suma la cantidad pedida al stock y cierra los pedidos pendientes. */
 export function registrarReposicion(insumoId, fecha = hoyLocal(), cantidad) {
   const insumo = get('SELECT id, cantidad_pedido FROM insumos WHERE id = ?', [insumoId]);
-  if (!insumo) throw new Error('Insumo inexistente');
+  if (!insumo) throw noEncontrado('Insumo inexistente');
   const total = cantidad ?? insumo.cantidad_pedido;
+  if (!Number.isFinite(total) || total <= 0) throw pedidoInvalido('La cantidad repuesta tiene que ser un número mayor a 0');
   return transaction(() => {
     run(`INSERT INTO registros_stock (insumo_id, tipo, fecha, cantidad) VALUES (?, 'reposicion', ?, ?)`, [insumoId, fecha, total]);
     run(`UPDATE pedidos SET estado = 'recibido' WHERE insumo_id = ? AND estado = 'enviado'`, [insumoId]);
