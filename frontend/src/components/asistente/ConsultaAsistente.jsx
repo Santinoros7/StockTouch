@@ -1,6 +1,7 @@
 // Chat conversacional con el Copiloto IA: recetas, ayuda de la app, finanzas, cuota diaria y packs.
 import { useEffect, useRef, useState } from 'react';
 import { api, ErrorDelServidor } from '../../api/client.js';
+import TextoRico from '../comun/TextoRico.jsx';
 
 const ATAJOS = [
   {
@@ -171,14 +172,18 @@ export default function ConsultaAsistente({
           mensajes.map((m) => (
             <div key={m.id} className={`ia-msg ia-msg--${m.rol}`}>
               {m.aviso && <p className="respuesta__aviso">{m.aviso}</p>}
-              <p className="respuesta__texto">{m.texto}</p>
+              {m.rol === 'asistente' ? (
+                <TextoRico texto={m.texto} />
+              ) : (
+                <p className="respuesta__texto">{m.texto}</p>
+              )}
               {m.rol === 'asistente' && (
                 <div className="ia-msg__pie">
                   <button type="button" className="ia-copiar" onClick={() => copiarTexto(m.texto)} title="Copiar respuesta">
                     📋 Copiar
                   </button>
                   <span className="texto-suave ia-origen">
-                    {m.modo === 'gemini' ? `✨ ${m.modelo || 'Gemini'}` : '🧠 Motor local'}
+                    {m.modo === 'gemini' ? '✨ Copiloto IA' : '🧠 Análisis local'}
                   </span>
                 </div>
               )}

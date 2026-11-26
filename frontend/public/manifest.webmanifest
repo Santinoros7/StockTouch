@@ -1,11 +1,15 @@
 {
-  "name": "StockTouch",
+  "name": "StockTouch · Gestión Gastronómica",
   "short_name": "StockTouch",
-  "description": "Cierre de stock visual para locales al paso",
+  "description": "Inventario visual táctil, pedidos automáticos por WhatsApp, caja y copiloto IA para locales gastronómicos.",
   "start_url": "/",
-  "display": "fullscreen",
-  "orientation": "landscape",
-  "background_color": "#121212",
-  "theme_color": "#121212",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f1014",
+  "theme_color": "#0f1014",
+  "categories": ["business", "food", "productivity"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
 }

@@ -28,7 +28,7 @@ function leerBorrador() {
   }
 }
 
-export default function CierreTurno({ insumos, onCerrarTurno }) {
+export default function CierreTurno({ insumos, onCerrarTurno, onVibrar }) {
   const [niveles, setNiveles] = useState(leerBorrador);
   const [turno, setTurno] = useState(turnoSugerido);
   const [responsable, setResponsable] = useState('');
@@ -55,6 +55,7 @@ export default function CierreTurno({ insumos, onCerrarTurno }) {
   const puedeRepetir = faltantes.some((i) => i.ultimoNivel !== null);
 
   function elegir(insumoId, nivel) {
+    onVibrar?.(10);
     const actualizados = { ...nivelesValidos, [insumoId]: nivel };
     setNiveles(actualizados);
     const siguiente = insumos.find((i) => i.id !== insumoId && actualizados[i.id] === undefined);
@@ -62,6 +63,7 @@ export default function CierreTurno({ insumos, onCerrarTurno }) {
   }
 
   function igualQueAyer() {
+    onVibrar?.(14);
     setNiveles(() => {
       const nuevo = { ...nivelesValidos };
       for (const i of faltantes) if (i.ultimoNivel !== null) nuevo[i.id] = i.ultimoNivel;
@@ -70,6 +72,7 @@ export default function CierreTurno({ insumos, onCerrarTurno }) {
   }
 
   async function confirmar() {
+    onVibrar?.(20);
     setEnviando(true);
     setError(null);
     try {
