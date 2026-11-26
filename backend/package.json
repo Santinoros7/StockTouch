@@ -9,7 +9,7 @@
     "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js",
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
-    "test": "node --disable-warning=ExperimentalWarning --test tests/burnRate.test.js tests/api.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test tests/burnRate.test.js tests/stock.test.js tests/services.test.js tests/api.test.js"
   },
   "engines": {
     "node": ">=22.13"

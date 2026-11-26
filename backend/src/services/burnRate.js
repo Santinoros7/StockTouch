@@ -65,9 +65,14 @@ export function calcularBurnRate(registros, ventanaDias = VENTANA_DIAS) {
 
   const ultimo = cierres[cierres.length - 1];
 
-  // Paso 2: quedarnos con los cierres de la ventana (últimos N días + el punto de partida)
+  // Paso 2: quedarnos con los cierres de la ventana (últimos N días + el punto de partida).
+  // Si el local cerró más de N días (ej. feriado largo), usamos al menos el cierre previo
+  // para no quedar en "sin_datos" teniendo historial reciente.
   const inicioVentana = sumarDias(ultimo.fecha, -ventanaDias);
-  const enVentana = cierres.filter((c) => c.fecha >= inicioVentana);
+  let enVentana = cierres.filter((c) => c.fecha >= inicioVentana);
+  if (enVentana.length < 2 && cierres.length >= 2) {
+    enVentana = cierres.slice(-2);
+  }
 
   // Paso 3: medir el consumo entre cada par de cierres consecutivos
   const intervalos = [];
@@ -130,4 +135,61 @@ export function proyectarAutonomia({ burnRate, stockActual }, { diasEntrega = 1,
 
   const fechaQuiebre = hoy ? sumarDias(hoy, Math.floor(autonomiaDias)) : null;
   return { autonomiaDias, estado, fechaQuiebre, umbralCritico };
+}
+
+/**
+ * Analiza tendencia reciente (subiendo / bajando / estable) y estacionalidad de fin de semana
+ * (viernes-domingo vs lunes-jueves) a partir del historial extendido del insumo.
+ */
+export function analizarTendencia(registros, hoy) {
+  const completo = calcularBurnRate(registros, 21);
+  const ints = completo.intervalos;
+  let tendencia = null;
+
+  if (ints.length >= 2) {
+    const ultimo = ints[ints.length - 1];
+    const tasaReciente = ultimo.consumo / ultimo.dias;
+    const previos = ints.slice(0, -1);
+    const consumoPrev = previos.reduce((s, x) => s + x.consumo, 0);
+    const diasPrev = previos.reduce((s, x) => s + x.dias, 0);
+    const tasaPrev = diasPrev > 0 ? consumoPrev / diasPrev : 0;
+
+    if (tasaPrev > 0) {
+      const ratio = tasaReciente / tasaPrev;
+      if (ratio >= 1.2) tendencia = 'subiendo';
+      else if (ratio <= 0.8) tendencia = 'bajando';
+      else tendencia = 'estable';
+    } else if (tasaReciente > 0) {
+      tendencia = 'subiendo';
+    } else {
+      tendencia = 'estable';
+    }
+  }
+
+  // Estacionalidad: compara consumo en días de semana (L-J) vs fin de semana (V-D)
+  let consSemana = 0, diasSemana = 0, consFinde = 0, diasFinde = 0;
+  for (const x of ints) {
+    const dow = new Date(x.hasta + 'T12:00:00Z').getUTCDay(); // 0=dom, 5=vie, 6=sab
+    if (dow === 0 || dow === 5 || dow === 6) {
+      consFinde += x.consumo;
+      diasFinde += x.dias;
+    } else {
+      consSemana += x.consumo;
+      diasSemana += x.dias;
+    }
+  }
+
+  let factorFinde = null;
+  if (diasSemana > 0 && diasFinde > 0 && consSemana > 0) {
+    const ratio = (consFinde / diasFinde) / (consSemana / diasSemana);
+    factorFinde = Number(Math.max(0.5, Math.min(3, ratio)).toFixed(2));
+  }
+
+  let esFindeProximo = false;
+  if (hoy) {
+    const dowHoy = new Date(hoy + 'T12:00:00Z').getUTCDay();
+    esFindeProximo = dowHoy === 4 || dowHoy === 5 || dowHoy === 6; // jue/vie/sab → se viene o es finde
+  }
+
+  return { tendencia, factorFinde, esFindeProximo };
 }

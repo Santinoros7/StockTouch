@@ -13,12 +13,18 @@ export default function AvisoRechazados({ rechazados, onDescartar }) {
         <ul>
           {rechazados.map((r) => (
             <li key={r.guardadoEn}>
-              Cierre del{' '}
-              {new Date(r.cierre.fecha + 'T12:00:00').toLocaleDateString('es-AR', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'numeric',
-              })}
+              {r.tipo === 'reposicion' ? (
+                <>Reposición de {r.insumoNombre ?? `insumo #${r.insumoId}`}</>
+              ) : (
+                <>
+                  Cierre del{' '}
+                  {new Date(r.cierre.fecha + 'T12:00:00').toLocaleDateString('es-AR', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'numeric',
+                  })}
+                </>
+              )}
               <span className="texto-suave"> · {r.motivo}</span>
             </li>
           ))}

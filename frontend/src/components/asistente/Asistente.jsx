@@ -1,12 +1,23 @@
-// Pestaña "Caja": arqueo del efectivo + asistente que diagnostica la caja y el stock.
-// Está pensada para el ENCARGADO (sí hay que tipear montos), a diferencia del cierre
-// de stock, que es todo táctil para el empleado.
+// Pestaña "Caja e IA": arqueo persistente + copiloto IA con cuota diaria y alertas de stock.
 import ArqueoCaja, { useArqueo } from './ArqueoCaja.jsx';
 import ConsultaAsistente from './ConsultaAsistente.jsx';
 import { ESTADOS } from '../../constants/niveles.js';
 import { textoAutonomia } from '../../utils/formato.js';
 
-export default function Asistente({ localId, insumos = [], online, iaModo, onIrAAutonomia }) {
+export default function Asistente({
+  localId,
+  insumos = [],
+  arqueos = [],
+  online,
+  iaModo,
+  cuotaIA,
+  onActualizarCuota,
+  onAbrirTiendaIA,
+  onGuardarArqueo,
+  onExportarCsv,
+  onCopiar,
+  onIrAAutonomia,
+}) {
   const arqueo = useArqueo();
   const enRiesgo = insumos
     .filter((i) => i.estado === 'critico' || i.estado === 'alerta')
@@ -16,14 +27,29 @@ export default function Asistente({ localId, insumos = [], online, iaModo, onIrA
     <section className="caja">
       <div className="cierre__barra">
         <div>
-          <h1>Caja del turno</h1>
-          <p className="texto-suave">Cuadrá el efectivo y pedile ayuda al asistente si algo no cierra.</p>
+          <h1>Caja y Copiloto IA</h1>
+          <p className="texto-suave">Registrá el arqueo del turno y pedile recetas, costeo, ayuda o diagnóstico a la IA.</p>
         </div>
       </div>
 
       <div className="caja__grilla">
-        <ArqueoCaja arqueo={arqueo} />
-        <ConsultaAsistente localId={localId} datosCaja={arqueo.datosCaja} online={online} iaModo={iaModo} />
+        <ArqueoCaja
+          arqueo={arqueo}
+          historial={arqueos}
+          online={online}
+          onGuardar={onGuardarArqueo}
+          onExportarCsv={onExportarCsv}
+        />
+        <ConsultaAsistente
+          localId={localId}
+          datosCaja={arqueo.datosCaja}
+          online={online}
+          iaModo={iaModo}
+          cuotaIA={cuotaIA}
+          onActualizarCuota={onActualizarCuota}
+          onAbrirTiendaIA={onAbrirTiendaIA}
+          onCopiar={onCopiar}
+        />
       </div>
 
       {enRiesgo.length > 0 && (

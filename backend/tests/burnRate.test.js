@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcularBurnRate, proyectarAutonomia, diasEntre, sumarDias } from '../src/services/burnRate.js';
+import { calcularBurnRate, proyectarAutonomia, analizarTendencia, diasEntre, sumarDias } from '../src/services/burnRate.js';
 
 const c = (fecha, cantidad) => ({ tipo: 'cierre', fecha, cantidad });
 const r = (fecha, cantidad) => ({ tipo: 'reposicion', fecha, cantidad });
@@ -72,4 +72,27 @@ test('fecha estimada de quiebre', () => {
   const p = proyectarAutonomia({ burnRate: 10, stockActual: 45 }, { diasEntrega: 1, margenDias: 0 }, '2026-10-14');
   assert.equal(p.autonomiaDias, 4.5);
   assert.equal(p.fechaQuiebre, '2026-10-18');
+});
+
+test('cierre largo (feriado > 3 días) usa el cierre previo en vez de quedar sin_datos', () => {
+  const b = calcularBurnRate([c('2026-10-01', 100), c('2026-10-06', 50)]);
+  assert.equal(b.burnRate, 10);
+  assert.equal(b.stockActual, 50);
+  assert.equal(b.diasMedidos, 5);
+});
+
+test('analizarTendencia detecta consumo en alza y estacionalidad de fin de semana', () => {
+  // Lun-Mié gasta 10/día; Vie-Sáb gasta 30/día → tendencia subiendo y factorFinde = 3
+  const regs = [
+    c('2026-10-05', 200), // lun
+    c('2026-10-06', 190), // mar (-10)
+    c('2026-10-07', 180), // mié (-10)
+    c('2026-10-08', 170), // jue (-10)
+    c('2026-10-09', 140), // vie (-30)
+    c('2026-10-10', 110), // sáb (-30)
+  ];
+  const res = analizarTendencia(regs, '2026-10-10');
+  assert.equal(res.tendencia, 'subiendo');
+  assert.equal(res.factorFinde, 3);
+  assert.equal(res.esFindeProximo, true);
 });

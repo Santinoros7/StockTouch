@@ -22,8 +22,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copia = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copia));
+        if (res.ok) {
+          const copia = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copia));
+        }
         return res;
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('/index.html')))

@@ -1,9 +1,10 @@
-// Tarjeta gigante de un insumo en la pantalla de cierre.
+// Tarjeta gigante de un insumo en la pantalla de cierre (memoizada para evitar re-renders innecesarios).
+import { memo } from 'react';
 import InsumoIcon from '../../icons/InsumoIcon.jsx';
 import NivelGauge from '../comun/NivelGauge.jsx';
 import { nivelInfo } from '../../constants/niveles.js';
 
-export default function InsumoTile({ insumo, nivel, onTocar }) {
+function InsumoTile({ insumo, nivel, onTocar }) {
   const marcado = nivel !== undefined;
   const info = marcado ? nivelInfo(nivel) : null;
   return (
@@ -28,3 +29,5 @@ export default function InsumoTile({ insumo, nivel, onTocar }) {
     </button>
   );
 }
+
+export default memo(InsumoTile);
